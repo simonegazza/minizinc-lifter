@@ -147,7 +147,7 @@ def generate_table(data):
         lines.append(
             f'{NAME_MAP[key]}'
             f' & {fmt_int(modified)}'
-            f' & {d["liftedParameters"]}'
+            f' & {fmt_int(round(d["liftedParameters"]) if d["liftedParameters"] is not None else None)}'
             f' & {d["minCoreVariables"]}'
             f' & {d["meanCoreVariables"]}'
             f' & {d["maxCoreVariables"]}'
@@ -162,7 +162,18 @@ def generate_table(data):
         [
             hhline("~"),
             r"\end{tabular}",
-            r"\caption{Feasibility-recovery results. $T$ means timeout reached (\ie \Cref{alg:fr} returns $SAT$).}",
+            r"\caption{Feasibility recovery (five infeasible instances per problem). "
+            r"\emph{Perturbed}: parameters changed to make a feasible instance infeasible "
+            r"(N/A for FREEDA, generated infeasible); "
+            r"\emph{Lifted}: lifted parameters, to which percentages refer "
+            r"(mean for FREEDA, whose instances differ in size); "
+            r"\emph{Core Size}: parameters revoked in an instance, over all its cores "
+            r"(min, arithmetic mean, max); "
+            r"\emph{Runtime}: duration (s) of the whole recovery, summed over all calls "
+            r"to \textsc{Minimize} (min, geometric mean, max); "
+            r"$T$: timeout reached (\Cref{alg:fr} returns $SAT$); "
+            r"\emph{Norm.\ $\ell_1$}: mean change of a modified parameter over its domain width; "
+            r"\emph{Hamming}: mean number of modified parameters.}",
             r"\label{tab:recovery}",
             r"\end{table*}",
         ]
@@ -256,6 +267,19 @@ def main():
                 f'  {NAME_MAP[key]}: ({d["minIterations"]}, {d["meanIterations"]}, {d["maxIterations"]}), '
                 f'timeouts {d["mainSolverTimeouts"]}/{d["runs"]}'
             )
+
+    # Mean core size as a percentage of the lifted parameters (for the text),
+    # and the range of the lifted parameters when it varies between instances
+    print("Mean core size (% of the lifted parameters):")
+    for key in ORDER:
+        if key in data:
+            d = data[key]
+            lifted_range = (
+                f' (lifted {d["minLiftedParameters"]}--{d["maxLiftedParameters"]})'
+                if d.get("minLiftedParameters") != d.get("maxLiftedParameters")
+                else ""
+            )
+            print(f'  {NAME_MAP[key]}: {d["meanCoreVariables"]} ({d.get("meanCorePercentage")}%){lifted_range}')
 
     with open(args.output_tex, "w") as f:
         f.write(latex)

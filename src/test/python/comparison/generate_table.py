@@ -131,9 +131,16 @@ def generate_table(results):
     # Points over all the problems (sum of the rows) in the caption
     table = "\n".join(lines)
     table += (
-        "\n\\caption{Results of the comparison with CMPCS. "
-        f"Over all the problems, the scores are {totals['lifted']:.2f} for Lifted "
-        f"and {totals['soft']:.2f} for CMPCS.}}\n"
+        "\n\\caption{Comparison with CMPCS (50 instances per problem). "
+        r"\emph{Solve Time} (s), \emph{Failures}: geometric means, summed over all "
+        r"calls for Lifted; \emph{Call}: last call ended without answer; "
+        r"\emph{Global}: Lifted exhausted its budget before completing core "
+        r"enumeration; \emph{OPT}/\emph{SAT}: repair proven optimal (for Lifted, "
+        r"over the revoked parameters) or not; \emph{Score}: per instance, one point "
+        r"to the stronger status (optimal, non-optimal, none), halved between "
+        r"non-optimal repairs and split by time between optimal ones, as in the "
+        r"MiniZinc Challenge. "
+        f"Total: {totals['lifted']:.2f} for Lifted, {totals['soft']:.2f} for CMPCS.}}\n"
         "\\label{tab:comparison}\n"
         "\\end{table*}"
     )

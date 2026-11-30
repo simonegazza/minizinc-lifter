@@ -52,6 +52,17 @@ def main():
 
         iteration_per_run = list(len(r["statistics"]["iterations"]) for r in runs)
 
+        # Lifted parameters of each run: they differ between the instances of a
+        # problem when the instances differ in size (FREEDA). They include the
+        # derived parameters lifted with the requested ones (e.g., the sets of
+        # FREEDA), which have their own assumptions and can appear in the cores
+        lifted_per_run = [r["statistics"].get("liftedParameters") for r in runs]
+        mean_lifted = (
+            statistics.mean(lifted_per_run)
+            if lifted_per_run and all(lifted_per_run)
+            else None
+        )
+
         # Runtime: only the time spent by the solvers in the search (as reported
         # by MiniZinc), without the lifting, the generation of the models and
         # the flattening. It is recorded only by the runs executed with the
@@ -144,7 +155,13 @@ def main():
 
         row = {
             "originalParameterModified": runs[0]["statistics"].get("originalParameterModified"),
-            "liftedParameters": runs[0]["statistics"].get("liftedParameters"),
+            # Mean over the runs (the value of the table), with its range
+            "liftedParameters": round(mean_lifted, 1) if mean_lifted is not None else None,
+            "minLiftedParameters": min(lifted_per_run) if mean_lifted is not None else None,
+            "maxLiftedParameters": max(lifted_per_run) if mean_lifted is not None else None,
+            # Mean core size as a percentage of the mean number of lifted
+            # parameters, so that it can be recomputed from the table
+            "meanCorePercentage": round(100 * statistics.mean(core_variables_per_run) / mean_lifted, 2) if mean_lifted else None,
 
             "meanCoreVariables": round(statistics.mean(core_variables_per_run), 2),
             "minCoreVariables": min(core_variables_per_run),
@@ -169,9 +186,13 @@ def main():
             # the runs, as the number of parameters can differ between instances)
             "medianHammingPercentage": round(float(statistics.median(hamming_percentages)), 2) if hamming_percentages else None,
             # Arithmetic mean, as for the core size, so that the two can be
-            # compared (the percentage is computed on each run, then averaged)
+            # compared. The percentage is the mean Hamming distance over the
+            # mean number of lifted parameters, i.e., over the same
+            # denominator as the core size, so that both can be recomputed
+            # from the table (a mean of per-run percentages cannot when the
+            # instances differ in size, as on FREEDA)
             "meanHamming": round(statistics.mean(hammings), 2) if hammings else None,
-            "meanHammingPercentage": round(float(statistics.mean(hamming_percentages)), 2) if hamming_percentages else None,
+            "meanHammingPercentage": round(100 * statistics.mean(hammings) / mean_lifted, 2) if hammings and mean_lifted else None,
             "meanDistance": round(float(statistics.mean(distances)), 4) if distances else None,
 
             "statuses": dict(sorted(statuses.items())),

@@ -2,6 +2,9 @@
   "EchoSched": {
     "originalParameterModified": 8,
     "liftedParameters": 432,
+    "minLiftedParameters": 432,
+    "maxLiftedParameters": 432,
+    "meanCorePercentage": 6.3,
     "meanCoreVariables": 27.2,
     "minCoreVariables": 22,
     "maxCoreVariables": 32,
@@ -37,7 +40,10 @@
   },
   "FREEDA": {
     "originalParameterModified": 0,
-    "liftedParameters": 2829,
+    "liftedParameters": 2866.2,
+    "minLiftedParameters": 1674,
+    "maxLiftedParameters": 4378,
+    "meanCorePercentage": 1.15,
     "meanCoreVariables": 33,
     "minCoreVariables": 9,
     "maxCoreVariables": 54,
@@ -56,7 +62,7 @@
     "medianHamming": 14.0,
     "medianHammingPercentage": 0.87,
     "meanHamming": 16.4,
-    "meanHammingPercentage": 0.65,
+    "meanHammingPercentage": 0.57,
     "meanDistance": 0.336,
     "statuses": {
       "OPTIMAL": 1,
@@ -74,6 +80,9 @@
   "aircraft": {
     "originalParameterModified": 5,
     "liftedParameters": 316,
+    "minLiftedParameters": 316,
+    "maxLiftedParameters": 316,
+    "meanCorePercentage": 1.77,
     "meanCoreVariables": 5.6,
     "minCoreVariables": 4,
     "maxCoreVariables": 7,
@@ -109,6 +118,9 @@
   "fixtures": {
     "originalParameterModified": 2,
     "liftedParameters": 11,
+    "minLiftedParameters": 11,
+    "maxLiftedParameters": 11,
+    "meanCorePercentage": 63.64,
     "meanCoreVariables": 7,
     "minCoreVariables": 7,
     "maxCoreVariables": 7,
@@ -144,6 +156,9 @@
   "ihtc-2024-kletzander": {
     "originalParameterModified": 8,
     "liftedParameters": 269,
+    "minLiftedParameters": 269,
+    "maxLiftedParameters": 269,
+    "meanCorePercentage": 0.74,
     "meanCoreVariables": 2,
     "minCoreVariables": 1,
     "maxCoreVariables": 3,
@@ -179,6 +194,9 @@
   "tsptw": {
     "originalParameterModified": 5,
     "liftedParameters": 483,
+    "minLiftedParameters": 483,
+    "maxLiftedParameters": 483,
+    "meanCorePercentage": 0.41,
     "meanCoreVariables": 2,
     "minCoreVariables": 2,
     "maxCoreVariables": 2,
