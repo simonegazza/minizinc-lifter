@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import os
 import sys
 from pathlib import Path
 
@@ -21,12 +20,6 @@ METHOD_COLUMNS = {
     ],
 }
 
-# Timeouts multi-column: "Call" (instances whose last solver call ended with
-# status Unknown) is given for each method, "Global" (instances for which the
-# global budget of the lifted procedure expired) only for Lifted ("N/A" for
-# CMPCS, which has no global budget)
-TIMEOUTS = ("Timeouts", [("Call", "unknowns"), ("Global", "globalTO")])
-
 # Final statuses of each method, with their column titles, in the order of the
 # table: only the statuses of at least one instance are shown
 STATUSES = [
@@ -35,22 +28,6 @@ STATUSES = [
     ("UNKNOWN", "UNK"),
     ("UNSATISFIABLE", "UNSAT"),
 ]
-STATUS_TITLE = "Status"
-
-def fmt(x):
-    """Pretty formatting for numbers."""
-    if isinstance(x, int):
-        return str(x)
-    if isinstance(x, float):
-        # values up to 10^5 fit in the column without scientific notation
-        if abs(x) >= 1e6:
-            return f"{x:.2e}"
-        if abs(x) >= 100:
-            return f"{x:.2f}"
-        if abs(x) >= 1:
-            return f"{x:.4f}"
-        return f"{x:.4f}"
-    return str(x)
 
 
 def global_timeouts(problem, pdata):
@@ -62,9 +39,10 @@ def global_timeouts(problem, pdata):
     return pdata["lifted"]["allStatusCounts"].get("UNSATISFIABLE", 0)
 
 
-# Statuses not shown among the statuses of the table: UNKNOWN is already
-# reported as call timeout (Timeouts > Call)
-EXCLUDED_STATUSES = {"UNKNOWN"}
+# Statuses not shown among the statuses of the table: the instances without a
+# repair (UNKNOWN, and UNSATISFIABLE for Lifted, i.e. its global budget expired)
+# are described in the caption
+EXCLUDED_STATUSES = {"UNKNOWN", "UNSATISFIABLE"}
 
 
 def collect_statuses(results):
@@ -78,71 +56,94 @@ def collect_statuses(results):
     return [(s, t) for s, t in STATUSES if s in present] + [(s, s) for s in sorted(present) if s not in known]
 
 
+# Names of the problems in the table
+PROBLEM_NAMES = {"latin": "Latin"}
+
+# Columns of the table, after Problem and Method: (title, alignment, value of
+# a method's metrics). Every numeric column has a single precision, and numbers
+# and their headers are right-aligned, as the IJCAI guidelines ask.
+def table_columns(statuses):
+    return [
+        ("Runtime", lambda m, method: f"{m[METHOD_COLUMNS[method][0][0]]:.2f}"),
+        ("Failures", lambda m, method: f"{m['failures']:.2f}"),
+    ] + [
+        (title, lambda m, method, s=status: str(m["statusCounts"].get(s, 0)))
+        for status, title in statuses
+    ] + [
+        ("Score", lambda m, method: f"{m['points']:.2f}"),
+    ]
+
+
+def problem_list(names):
+    """Names joined as in English: "A", "A and B", "A, B, and C"."""
+    if len(names) <= 2:
+        return " and ".join(names)
+    return ", ".join(names[:-1]) + ", and " + names[-1]
+
+
+def timeout_sentence(results):
+    """Where the instances of Lifted without a repair stopped: on the global
+    budget (while removing cores) or on the per-call limit."""
+    names = lambda key: [
+        PROBLEM_NAMES.get(problem, problem)
+        for problem, pdata in results.items()
+        if (global_timeouts(problem, pdata) if key == "global"
+            else pdata["lifted"]["unknowns"]) > 0
+    ]
+    parts = []
+    if names("global"):
+        parts.append(f"on the global budget on {problem_list(names('global'))}")
+    if names("call"):
+        parts.append(f"on the per-call limit on {problem_list(names('call'))}")
+    return "for Lifted " + " and ".join(parts) if parts else ""
+
+
 def generate_table(results):
-    timeouts_title, timeouts_cols = TIMEOUTS
     statuses = collect_statuses(results)
+    columns = table_columns(statuses)
     method_names = {"soft": "CMPCS", "lifted": "Lifted"}
 
-    alignment = (
-        "c|c|"
-        + "|".join("r" for _ in METHOD_COLUMNS["soft"])
-        + "|" + "r" * len(timeouts_cols)
-        + "|" + "r" * len(statuses)
-        + "|r"
-    )
-
     lines = [
-        r"\begin{table*}[t]",
+        r"\begin{table}[t]",
         r"\centering",
-        rf"\begin{{tabular}}{{{alignment}}}",
-        r"\multirow{2}{*}{Problem} & "
-        r"\multirow{2}{*}{Method} & "
-        + " &\n".join(rf"\multirow{{2}}{{*}}{{{title}}}" for _, title in METHOD_COLUMNS["soft"])
-        + " &\n" + rf"\multicolumn{{{len(timeouts_cols)}}}{{c|}}{{{timeouts_title}}}"
-        + " &\n" + rf"\multicolumn{{{len(statuses)}}}{{c|}}{{{STATUS_TITLE}}}"
-        + " &\n" + r"\multirow{2}{*}{Score} \\",
-        " & " * (2 + len(METHOD_COLUMNS["soft"]))
-        + " & ".join([title for title, _ in timeouts_cols] + [title for _, title in statuses])
-        + r" & \\",
-        r"\hline",
+        r"\small",
+        r"\setlength{\tabcolsep}{4pt}",
+        rf"\begin{{tabular}}{{ll{'r' * len(columns)}}}",
+        r"\toprule",
+        " & ".join(["Problem", "Method"] + [title for title, _ in columns]) + r" \\",
     ]
 
     totals = {"soft": 0, "lifted": 0}
     for problem, pdata in results.items():
+        lines.append(r"\midrule")
         for method in ("soft", "lifted"):
             metrics = pdata[method]
+            name = PROBLEM_NAMES.get(problem, problem)
             row = [
-                rf"\multirow{{2}}{{*}}{{{problem}}}" if method == "soft" else "",
+                rf"\multirow{{2}}{{*}}{{{name}}}" if method == "soft" else "",
                 method_names[method],
             ]
-            row += [fmt(metrics[key]) for key, _ in METHOD_COLUMNS[method]]
-            row.append(fmt(metrics["unknowns"]))
-            # The global budget exists only for Lifted
-            row.append("N/A" if method == "soft" else str(global_timeouts(problem, pdata)))
-            row += [str(metrics["statusCounts"].get(status, 0)) for status, _ in statuses]
-            row.append(f"{metrics['points']:.2f}")
+            row += [value(metrics, method) for _, value in columns]
             totals[method] += metrics["points"]
             lines.append(" & ".join(row) + r" \\")
-        if problem != list(results)[-1]:
-            lines.append(r"\hline")
 
-    lines.append(r"\end{tabular}")
+    lines += [r"\bottomrule", r"\end{tabular}"]
 
-    # Points over all the problems (sum of the rows) in the caption
+    timeouts = timeout_sentence(results)
     table = "\n".join(lines)
     table += (
         "\n\\caption{Comparison with CMPCS (50 instances per problem). "
-        r"\emph{Solve Time} (s), \emph{Failures}: geometric means, summed over all "
-        r"calls for Lifted; \emph{Call}: last call ended without answer; "
-        r"\emph{Global}: Lifted exhausted its budget before completing core "
-        r"enumeration; \emph{OPT}/\emph{SAT}: repair proven optimal (for Lifted, "
-        r"over the revoked parameters) or not; \emph{Score}: per instance, one point "
-        r"to the stronger status (optimal, non-optimal, none), halved between "
-        r"non-optimal repairs and split by time between optimal ones, as in the "
-        r"MiniZinc Challenge. "
-        f"Total: {totals['lifted']:.2f} for Lifted, {totals['soft']:.2f} for CMPCS.}}\n"
+        r"\emph{Runtime} (s), \emph{Failures}: geometric means, summed over all calls "
+        r"for Lifted; \emph{OPT}/\emph{SAT}: repair proven optimal (for Lifted, "
+        r"over revoked parameters) or not; the remaining instances timed out"
+        + (f", {timeouts}" if timeouts else "") + "; "
+        r"\emph{Score}: per instance, one point to the stronger status, halved "
+        r"between non-optimal repairs and split by time between optimal ones, as "
+        r"in the MiniZinc Challenge rules~\cite{challenge}. "
+        f"The total score is {totals['lifted']:.2f} for Lifted and "
+        f"{totals['soft']:.2f} for CMPCS.}}\n"
         "\\label{tab:comparison}\n"
-        "\\end{table*}"
+        "\\end{table}"
     )
 
     return table

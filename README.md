@@ -546,7 +546,7 @@ The experiments require:
 * Maven
 * Podman (or Docker, with equivalent commands)
 * Slurm workload manager (`sbatch`) for executing the experiments on a computing cluster
-* Python (>=3.11) to collect statistics and generate the final tables
+* Python (>=3.11) to collect statistics and generate the final tables, with `matplotlib` for the summary graphs
 * `xz` (or `unxz`) to extract the benchmark archive
 
 All commands below assume that they are executed from the **root directory of this repository**.
@@ -726,8 +726,11 @@ done
 python3 src/test/python/iingl/iingl.py target/iingl/problems target/iingl/run.json
 python3 src/test/python/iingl/compute_metrics.py target/iingl/run.json target/iingl/results.json
 python3 src/test/python/iingl/generate_tables.py target/iingl/results.json -o target/iingl/tables
+python3 src/test/python/iingl/generate_summary_graph.py target/iingl/run.json -o target/iingl/tables
 ```
-This generates a table per problem and `flat_status_table.tex`. If the `assumptions` configuration was run, `assumptions_table.tex` compares the three configurations: the overall speedup of `chain` over `one-by-one` is the product of `liftingSpeedup` (`one-by-one` / `assumptions`, the cost of the lifting) and `speedupOverAssumptions` (`assumptions` / `chain`, the benefit of reusing the nogoods). The `assumptions` metrics are computed only for the problems and percentages where it was run on every repetition; elsewhere they are `N/A`.
+`generate_tables.py` generates a table per problem, `flat_status_table.tex`, and `summary_table.tex`, which reports for each problem the ranges over the perturbation rates of the speedup of `chain` over `one-by-one` (mean and cumulative time), of the overhead of the lifting (`assumptions` / `one-by-one` mean time), of the benefit of reusing the nogoods (`assumptions` / `chain` mean time), and of the failure ratio (`one-by-one` / `chain` cumulative failures). If the `assumptions` configuration was run, `assumptions_table.tex` compares the three configurations: the overall speedup of `chain` over `one-by-one` is the product of `liftingSpeedup` (`one-by-one` / `assumptions`, the cost of the lifting) and `speedupOverAssumptions` (`assumptions` / `chain`, the benefit of reusing the nogoods). The `assumptions` metrics are computed only for the problems and percentages where it was run on every repetition; elsewhere they are `N/A`.
+
+`generate_summary_graph.py` generates the summary graphs `summary_time.png` and `summary_failures.png` from the per-instance results (`run.json`). Each one compares `chain` (x axis) with `one-by-one` (y axis) on every instance, in solving time and in failures respectively, on log-log square panels with the parity diagonal: points above it are instances where `chain` is better. The first row has one panel per perturbation rate, with colour and marker giving the problem; the second row has one panel per problem, with colour and marker giving the rate. The graphs are 7 inches wide, the text width of the IJCAI template, so that their texts are printed at 9 points when included with `width=\textwidth`. The script requires `matplotlib`.
 
 ## Directory structure
 The experiments will be saved with following structure:

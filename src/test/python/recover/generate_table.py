@@ -28,6 +28,10 @@ def fmt_int(value):
 def fmt_float(value):
     return "N/A" if value is None else f"{value:.2f}"
 
+def fmt_mean(value):
+    """Mean of counts with one decimal, the same for every row."""
+    return "N/A" if value is None else f"{value:.1f}"
+
 
 def fmt_hamming(hamming, percentage):
     """
@@ -37,8 +41,8 @@ def fmt_hamming(hamming, percentage):
     if hamming is None:
         return "N/A"
     if percentage is None:
-        return f"{hamming}"
-    return rf"{hamming} ({percentage:.2f}\%)"
+        return f"{hamming:.1f}"
+    return rf"{hamming:.1f} ({percentage:.2f}\%)"
 
 
 def fmt_distance(value):
@@ -106,79 +110,86 @@ def status_caption(data):
     )
 
 
+# Short names of the problems, used as column titles of the one-column table
+SHORT_NAMES = {
+    "FREEDA": "FREEDA",
+    "aircraft": "Aircr.",
+    "fixtures": "Fixt.",
+    "ihtc-2024-kletzander": "IHTC",
+    "tsptw": "TSPTW",
+    "EchoSched": "Echo.",
+}
+
+
+def fmt_range(minimum, maximum):
+    """Range of integers, or a single value when it does not vary."""
+    return str(minimum) if minimum == maximum else f"{minimum}--{maximum}"
+
+
+# Rows of the table, in groups separated by a rule: (title, value of a
+# problem's metrics). The problems are the columns, so every row has a single
+# precision, and the numbers are right-aligned, as the IJCAI guidelines ask.
+ROWS = [
+    [
+        ("Perturbed", lambda d: "--" if not d["originalParameterModified"]
+            else str(d["originalParameterModified"])),
+        ("Lifted", lambda d: str(round(d["liftedParameters"]))),
+    ],
+    [
+        ("Core size", lambda d: fmt_mean(d["meanCoreVariables"])),
+        ("Core range", lambda d: fmt_range(d["minCoreVariables"], d["maxCoreVariables"])),
+        ("Iterations", lambda d: fmt_range(d["minIterations"], d["maxIterations"])),
+    ],
+    [
+        ("Runtime (s)", lambda d: fmt_float(d["avgTotalDuration"])),
+        ("Optimal", lambda d: str(d["statuses"].get("OPTIMAL", 0))),
+    ],
+    [
+        (r"Norm.\ $\ell_1$", lambda d: fmt_distance(d.get("meanDistance"))),
+        ("Hamming", lambda d: f"{d['meanHamming']:.1f}"),
+        (r"Hamming (\%)", lambda d: f"{d['meanHammingPercentage']:.2f}"),
+    ],
+]
+
+
 def generate_table(data):
-    groups = [2, 3, 3, 2]
-
-    def hhline(char):
-        """Horizontal rule over all the column groups ("~" none, "-" all)."""
-        return r"\hhline{" + char + "|" + "|".join(char * n for n in groups) + "}"
-
+    keys = [key for key in ORDER if key in data]
     lines = [
-        r"\begin{table*}[t]",
+        r"\begin{table}[!t]",
         r"\centering",
-        r"\begin{tabular}{l|" + "|".join("c" * n for n in groups) + "}",
-        hhline("~"),
-        r"\multirow{2}{*}{\centering Problem} &"
-        r"\multicolumn{2}{c|}{Parameters} &"
-        r"\multicolumn{3}{c|}{Core Size} &"
-        r"\multicolumn{3}{c|}{Runtime} &"
-        r"\multicolumn{2}{c}{Distance}\\",
-        hhline("~"),
-        r"&"
-        r"Perturbed & Lifted &"
-        r"Min & Mean & Max & "
-        r"Min & Mean & Max & "
-        r"Norm. $\ell_1$ & Hamming\\",
-        hhline("-"),
+        r"\small",
+        r"\setlength{\tabcolsep}{2.5pt}",
+        rf"\begin{{tabular}}{{l{'r' * len(keys)}}}",
+        r"\toprule",
+        " & " + " & ".join(SHORT_NAMES[key] for key in keys) + r" \\",
     ]
-
-    for key in ORDER:
-        if key not in data:
-            continue
-
-        d = data[key]
-
-        modified = (
-            None
-            if d["originalParameterModified"] == 0
-            else d["originalParameterModified"]
-        )
-
-        lines.append(
-            f'{NAME_MAP[key]}'
-            f' & {fmt_int(modified)}'
-            f' & {fmt_int(round(d["liftedParameters"]) if d["liftedParameters"] is not None else None)}'
-            f' & {d["minCoreVariables"]}'
-            f' & {d["meanCoreVariables"]}'
-            f' & {d["maxCoreVariables"]}'
-            f' & {fmt_runtime(d["minTotalDuration"])}'
-            f' & {fmt_runtime(d["avgTotalDuration"])}'
-            f' & {fmt_runtime(d["maxTotalDuration"])}'
-            f' & {fmt_distance(d.get("meanDistance"))}'
-            f' & {fmt_hamming(d.get("meanHamming"), d.get("meanHammingPercentage"))}\\\\'
-        )
-
+    for group in ROWS:
+        lines.append(r"\midrule")
+        for title, value in group:
+            lines.append(
+                f"{title} & " + " & ".join(value(data[key]) for key in keys) + r" \\"
+            )
     lines.extend(
         [
-            hhline("~"),
+            r"\bottomrule",
             r"\end{tabular}",
-            r"\caption{Feasibility recovery (five infeasible instances per problem). "
-            r"\emph{Perturbed}: parameters changed to make a feasible instance infeasible "
-            r"(N/A for FREEDA, generated infeasible); "
-            r"\emph{Lifted}: lifted parameters, to which percentages refer "
-            r"(mean for FREEDA, whose instances differ in size); "
-            r"\emph{Core Size}: parameters revoked in an instance, over all its cores "
-            r"(min, arithmetic mean, max); "
-            r"\emph{Runtime}: duration (s) of the whole recovery, summed over all calls "
-            r"to \textsc{Minimize} (min, geometric mean, max); "
-            r"$T$: timeout reached (\Cref{alg:fr} returns $SAT$); "
-            r"\emph{Norm.\ $\ell_1$}: mean change of a modified parameter over its domain width; "
-            r"\emph{Hamming}: mean number of modified parameters.}",
+            r"\caption{Feasibility recovery over five infeasible instances per problem. "
+            r"\emph{Perturbed}: parameters changed to make a feasible instance "
+            r"infeasible (none for FREEDA, whose generator produces infeasible "
+            r"instances directly); \emph{Lifted}: lifted parameters (mean for "
+            r"FREEDA, whose instances differ in size); \emph{Core size}: mean number "
+            r"of parameters revoked in an instance, over all its cores, with its "
+            r"range; \emph{Iterations}: range of iterations of \Cref{alg:fr}; "
+            r"\emph{Runtime}: geometric mean of the duration of the whole recovery, "
+            r"summed over all calls to \textsc{Minimize}; \emph{Optimal}: instances "
+            r"whose repair is proven optimal, the others reaching the time limit; "
+            r"\emph{Norm.\ $\ell_1$}: mean change of a modified parameter over its "
+            r"domain width; \emph{Hamming}: mean number of modified parameters, "
+            r"also as a percentage of the lifted ones.}",
             r"\label{tab:recovery}",
-            r"\end{table*}",
+            r"\end{table}",
         ]
     )
-
     return "\n".join(lines)
 
 def fmt_iterations(minimum, maximum):

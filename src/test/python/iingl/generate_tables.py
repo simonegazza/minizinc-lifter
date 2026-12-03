@@ -1,4 +1,4 @@
-import json, argparse, os
+import json, argparse, math, os
 from pathlib import Path
 
 # ==========================
@@ -92,27 +92,51 @@ def latex_footer(problem, suffix):
 
 def generate_table(problem, data, groups, suffix):
     lines = [latex_header(groups)]
+    table_rows = []
     for i, diff in enumerate(DIFFS):
         values = [diff]
         for key, _, methods, ratios in groups:
             values.extend(data[key][method][i] for method in methods)
             values.extend(data[ratio][i] for ratio, _ in ratios)
-        lines.append(row(values))
+        table_rows.append(values)
+    thousands = thousands_columns(table_rows)
+    lines.extend(row(values, thousands) for values in table_rows)
     lines.append(latex_footer(problem, suffix))
     return "\n".join(lines)
 
-def row(values):
+# Values above this threshold are written in thousands ("k")
+THOUSANDS = 10_000
+
+def as_number(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+def thousands_columns(table_rows):
+    """Columns whose numbers are all above THOUSANDS: they are written in
+    thousands. Any other column keeps its decimals in every row, so that each
+    column has the same precision."""
+    numbers = {}
+    for values in table_rows:
+        for column, value in enumerate(values):
+            if (number := as_number(value)) is not None:
+                numbers.setdefault(column, []).append(number)
+    return {
+        column
+        for column, values in numbers.items()
+        if all(number > THOUSANDS for number in values)
+    }
+
+def row(values, thousands=frozenset()):
     vs = []
-    for v in values:
-        try:
-            if float(v) > 10_000:
-                v = str(int(float(v) / 1000)) + "k"
-                vs.append(v)
-            else:
-                vs.append(str(v))
-        except:
+    for column, v in enumerate(values):
+        number = as_number(v)
+        if column in thousands and number is not None:
+            vs.append(str(int(number / 1000)) + "k")
+        else:
             vs.append(str(v))
-    return " & ".join(v for v in vs) + r" \\"
+    return " & ".join(vs) + r" \\"
 
 # Statuses of the flat/status table, with their column titles, in order
 STATUS_COLUMNS = [
@@ -304,8 +328,12 @@ def generate_assumptions_table(data):
     lines.append(" & ".join(subs) + r" \\")
     lines.append(r"\hline")
 
+    # Rows of each problem, formatted together so that every column has the
+    # same precision across the whole table
+    problem_rows = []
     for problem, indices in rows.items():
         problem_data = data[problem]
+        block = []
         for n, i in enumerate(indices):
             values = [
                 rf"\multirow{{{len(indices)}}}{{*}}{{{problem}}}" if n == 0 else "",
@@ -319,7 +347,11 @@ def generate_assumptions_table(data):
                 values.extend(problem_data[ratio][i] for ratio, _ in ratios)
             statuses = problem_data["statuses"]["assumptions"][i]
             values.extend(statuses.get(status, 0) for status, _ in lifted_statuses)
-            lines.append(row(values))
+            block.append(values)
+        problem_rows.append(block)
+    thousands = thousands_columns([v for block in problem_rows for v in block])
+    for block in problem_rows:
+        lines.extend(row(values, thousands) for values in block)
         lines.append(r"\hline")
 
     lines.append(r"\end{tabular}}")
@@ -335,6 +367,99 @@ def generate_assumptions_table(data):
     lines.append(r"\label{tab:iingl-assumptions}")
     lines.append(r"\end{table*}")
 
+    return "\n".join(lines)
+
+# Summary table: one column per problem, one row per ratio, each reported as
+# its range (minimum--maximum) over the perturbation rates. Problems in the
+# order of the columns, with their (short) column labels.
+# The four benchmarks of Chu and Stuckey are written in typewriter, as in the
+# text of the paper, abbreviated so that the table fits in one column.
+SUMMARY_PROBLEMS = [
+    ("colouring", r"\texttt{colour.}"),
+    ("knapsack", r"\texttt{knap.}"),
+    ("mosp", r"\texttt{mosp}"),
+    ("radiation", r"\texttt{rad.}"),
+    ("FREEDA", "FREEDA"),
+]
+
+# Rows of the summary table, in groups separated by a rule: (label, ratio of
+# each perturbation rate). The two time ratios are computed on the
+# geometric-mean solving times (their product is the overall speedup of \iingl
+# over Original), the failure ratio on the cumulative failures.
+SUMMARY_ROWS = [
+    [
+        # Original over \iingl, on the geometric-mean and on the cumulative
+        # solving time
+        ("Speedup", lambda d: d["speedupOver1by1"]),
+        ("Total", lambda d: d["speedupOver1by1Cumulative"]),
+    ],
+    [
+        # No Reuse over Original, i.e., the cost of lifting
+        ("Overhead", lambda d: [
+            1 / v if is_number(v) else v for v in d["liftingSpeedup"]
+        ]),
+        # No Reuse over \iingl, i.e., the benefit of reusing nogoods
+        ("Reuse", lambda d: d["speedupOverAssumptions"]),
+    ],
+    [
+        # Original over \iingl
+        (r"Fail.\ ratio", lambda d: d["failureReductionRatio"]),
+    ],
+]
+
+def is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+def fmt_ratio(value):
+    """Ratio with one decimal, the same precision for every number of the
+    table, as the IJCAI guidelines ask."""
+    return f"{value:.1f}"
+
+def fmt_range(values):
+    """Range of the ratios over the perturbation rates, N/A if none is known."""
+    numbers = [v for v in values if is_number(v)]
+    if not numbers:
+        return ERROR_VALUE
+    return f"{fmt_ratio(min(numbers))}--{fmt_ratio(max(numbers))}"
+
+def generate_summary_table(data):
+    """
+    Single-column table with, for each problem, the ranges over the
+    perturbation rates of the overhead of the lifting, of the benefit of the
+    nogood reuse and of the reduction of the failures. It needs the values not
+    rounded by round_floats.
+    """
+    problems = [(key, label) for key, label in SUMMARY_PROBLEMS if key in data]
+    width = max(len(label) for group in SUMMARY_ROWS for label, _ in group)
+
+    lines = [
+        r"\begin{table}[!t]",
+        r"\centering",
+        r"\small",
+        r"\setlength{\tabcolsep}{2.5pt}",
+        r"\begin{tabular}{l" + "r" * len(problems) + "}",
+        r"\toprule",
+        "& " + " & ".join(label for _, label in problems) + r" \\",
+    ]
+    for group in SUMMARY_ROWS:
+        lines.append(r"\midrule")
+        for label, ratios in group:
+            cells = [fmt_range(ratios(data[key])) for key, _ in problems]
+            lines.append(f"{label:<{width}} & " + " & ".join(cells) + r" \\")
+    lines += [
+        r"\bottomrule",
+        r"\end{tabular}",
+        r"\caption{Ratios between approaches, as ranges over $\rho$.",
+        r"\emph{Speedup} and \emph{Total}: geometric-mean and cumulative solving",
+        r"time of \emph{Original} over \iingl; \emph{Overhead}: geometric-mean",
+        r"solving time of \emph{No Reuse} over \emph{Original}, \ie the cost of",
+        r"lifting; \emph{Reuse}: geometric-mean solving time of \emph{No Reuse}",
+        r"over \iingl, \ie the benefit of reusing nogoods; \emph{Fail.\ ratio}:",
+        r"cumulative failures of \emph{Original} over \iingl, \ie the search",
+        r"reduction.}",
+        r"\label{tab:iingl-summary}",
+        r"\end{table}",
+    ]
     return "\n".join(lines)
 
 def main(data):
@@ -385,3 +510,7 @@ if __name__ == "__main__":
     if assumptions_table is not None:
         with open(output_dir / "assumptions_table.tex", "w") as f:
             f.write(assumptions_table)
+
+    # From the values not rounded, as the ratios are computed on them
+    with open(output_dir / "summary_table.tex", "w") as f:
+        f.write(generate_summary_table(data))
